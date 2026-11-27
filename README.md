@@ -393,22 +393,33 @@ npm run build
 
 The build should complete successfully before deployment.
 
-## 11. Deployment
+## Deployment
 
-The intended deployment approach is:
+**Live application:** https://festgrow-sponsorship-growth-center-9k3qncvpa.vercel.app/
 
-1. Push the project to GitHub.
-2. Connect the repository to Vercel.
-3. Configure the required environment variables in Vercel.
-4. Deploy the application.
-5. Configure Supabase authentication site URLs and redirect URLs.
-6. Test authentication and major application routes.
-7. Verify database reads and writes.
-8. Add the public deployment URL to this README.
+**GitHub repository:** https://github.com/omkar868659/festgrow-sponsorship-growth-center
 
-**Deployment status:** Pending verification.
+FESTGROW is deployed on Vercel and connected to GitHub.
 
-**Public demo URL:** To be added after successful deployment and testing.
+### Deployment architecture
+- **Hosting:** Vercel
+- **Source control:** GitHub
+- **Database and authentication:** Supabase
+- **AI service:** Google Gemini 2.5 Flash
+
+### Environment variables
+
+Configure the following variables in Vercel Project Settings:
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- `GEMINI_API_KEY`
+
+Never commit `.env.local` or expose the Gemini API key.
+
+### Updating the application
+
+Future changes can be made locally and pushed to the GitHub `master` branch. Vercel automatically builds and deploys updates from the connected repository.
 
 ## 12. Known Limitations
 
