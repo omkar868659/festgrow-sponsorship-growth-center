@@ -4,7 +4,7 @@ A sponsorship growth management platform built for **Challenge B: Sponsorship Gr
 
 FESTGROW brings sponsorship analytics, sponsor management, campaign tracking, opportunity management, task execution, and an AI Growth Analyst into one application.
 
-> **Demo URL:** To be added after deployment.
+> **Demo URL:** https://festgrow-sponsorship-growth-center-9k3qncvpa.vercel.app/
 
 ---
 
