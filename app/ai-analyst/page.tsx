@@ -1,18 +1,20 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Bot,
   Send,
   Sparkles,
   User,
   Loader2,
-  RefreshCw,
   TrendingUp,
   Target,
   MessageSquare,
   CalendarCheck,
+  Plus,
+  Clock,
+  Trash2,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import AppShell from "../components/AppShell";
@@ -20,6 +22,13 @@ import AppShell from "../components/AppShell";
 type Message = {
   role: "user" | "assistant";
   content: string;
+};
+
+type Conversation = {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
 };
 
 type Recommendation = {
@@ -68,6 +77,203 @@ export default function AIAnalystPage() {
   const [error, setError] = useState("");
   const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
   const [creatingTask, setCreatingTask] = useState<string | null>(null);
+
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(
+    null
+  );
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [deletingConversation, setDeletingConversation] = useState<string | null>(null);
+  const [deletingAll, setDeletingAll] = useState(false);
+  const messageEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    messageEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, loading, recommendations]);
+
+  // Load the signed-in user's conversation list.
+  async function refreshConversations() {
+    const { data: userData, error: userError } =
+      await supabase.auth.getUser();
+
+    if (userError) throw userError;
+
+    if (!userData.user) {
+      throw new Error("Please log in to access your conversations.");
+    }
+
+    const { data, error } = await supabase
+      .from("ai_conversations")
+      .select("id, title, created_at, updated_at")
+      .eq("user_id", userData.user.id)
+      .order("updated_at", { ascending: false });
+
+    if (error) throw error;
+
+    setConversations((data ?? []) as Conversation[]);
+  }
+
+  // Load messages from a selected conversation.
+  async function loadConversation(conversationId: string) {
+    if (loading) return;
+
+    setError("");
+    setRecommendations([]);
+    setQuestion("");
+
+    const { data, error } = await supabase
+      .from("ai_messages")
+      .select("role, content")
+      .eq("conversation_id", conversationId)
+      .order("created_at", { ascending: true });
+
+    if (error) {
+      setError("Could not load conversation: " + error.message);
+      return;
+    }
+
+    setActiveConversationId(conversationId);
+
+    setMessages(
+      (data ?? []).map((item) => ({
+        role: item.role as "user" | "assistant",
+        content: item.content,
+      }))
+    );
+  }
+
+  // Restore the latest conversation when the page opens.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function initializeHistory() {
+      setHistoryLoading(true);
+
+      try {
+        const { data: userData, error: userError } =
+          await supabase.auth.getUser();
+
+        if (userError) throw userError;
+
+        if (!userData.user) {
+          throw new Error("Please log in to view your conversations.");
+        }
+
+        const { data, error } = await supabase
+          .from("ai_conversations")
+          .select("id, title, created_at, updated_at")
+          .eq("user_id", userData.user.id)
+          .order("updated_at", { ascending: false });
+
+        if (error) throw error;
+        if (cancelled) return;
+
+        const savedConversations = (data ?? []) as Conversation[];
+
+        setConversations(savedConversations);
+
+        if (savedConversations.length > 0) {
+          const latestConversation = savedConversations[0];
+
+          const { data: savedMessages, error: messagesError } =
+            await supabase
+              .from("ai_messages")
+              .select("role, content")
+              .eq("conversation_id", latestConversation.id)
+              .order("created_at", { ascending: true });
+
+          if (messagesError) throw messagesError;
+          if (cancelled) return;
+
+          setActiveConversationId(latestConversation.id);
+
+          setMessages(
+            (savedMessages ?? []).map((item) => ({
+              role: item.role as "user" | "assistant",
+              content: item.content,
+            }))
+          );
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Could not load conversation history."
+          );
+        }
+      } finally {
+        if (!cancelled) setHistoryLoading(false);
+      }
+    }
+
+    initializeHistory();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Create a new conversation when the user sends the first message.
+  async function createConversation(firstMessage: string) {
+    const { data: userData, error: userError } =
+      await supabase.auth.getUser();
+
+    if (userError) throw userError;
+
+    if (!userData.user) {
+      throw new Error("Please log in before starting a conversation.");
+    }
+
+    const title =
+      firstMessage.length > 55
+        ? firstMessage.slice(0, 55).trim() + "..."
+        : firstMessage;
+
+    const { data, error } = await supabase
+      .from("ai_conversations")
+      .insert({
+        user_id: userData.user.id,
+        title: title || "New conversation",
+      })
+      .select("id, title, created_at, updated_at")
+      .single();
+
+    if (error) throw error;
+
+    const newConversation = data as Conversation;
+
+    setActiveConversationId(newConversation.id);
+    setConversations((previous) => [
+      newConversation,
+      ...previous.filter((item) => item.id !== newConversation.id),
+    ]);
+
+    return newConversation.id;
+  }
+
+  // Save an individual message.
+  async function saveMessage(
+    conversationId: string,
+    role: "user" | "assistant",
+    content: string
+  ) {
+    const { error } = await supabase.from("ai_messages").insert({
+      conversation_id: conversationId,
+      role,
+      content,
+    });
+
+    if (error) throw error;
+
+    const { error: updateError } = await supabase
+      .from("ai_conversations")
+      .update({ updated_at: new Date().toISOString() })
+      .eq("id", conversationId);
+
+    if (updateError) throw updateError;
+  }
 
   async function getBusinessContext() {
     const [
@@ -196,19 +402,16 @@ export default function AIAnalystPage() {
         (opportunityStageBreakdown[record.stage] ?? 0) + 1;
     }
 
-    
     return {
       reportingNote:
         "This is historical CampusFest 2025 sponsorship data. Interaction counts are events, not necessarily unique brands. Proposed and confirmed sponsorship values are not cash collected. Recommendations should account for missing information.",
 
       dashboardMetrics: metrics,
 
-      // Existing summaries
       qualificationBreakdown,
       opportunityStageBreakdown,
       campaignPerformance,
 
-      // Detailed opportunity records
       opportunities: opportunities.map((item) => ({
         opportunity_id: item.opportunity_id,
         opportunity_name: item.opportunity_name,
@@ -216,18 +419,13 @@ export default function AIAnalystPage() {
         support_type: item.support_type,
       })),
 
-      // All historical stage and value records
       opportunityHistoryRecords: history,
-
-      // One latest history record per opportunity
       latestOpportunityHistory: Array.from(latestHistory.values()),
 
-      // Useful counts for cross-checking
       totalOpportunities: opportunities.length,
       totalOpportunityHistoryRecords: history.length,
       opportunitiesWithLatestHistory: latestHistory.size,
 
-      // Count distinct brand names associated with opportunities
       uniqueOpportunityBrands: new Set(
         opportunities
           .map((item) => item.brand_name?.trim().toLowerCase())
@@ -239,17 +437,33 @@ export default function AIAnalystPage() {
   async function sendMessage(text?: string) {
     const userQuestion = (text ?? question).trim();
 
-    if (!userQuestion || loading) return;
+    if (!userQuestion || loading || historyLoading) return;
 
     setError("");
     setQuestion("");
-    setMessages((previous) => [
-      ...previous,
-      { role: "user", content: userQuestion },
-    ]);
     setLoading(true);
+    setSaving(true);
+
+    const userMessage: Message = {
+      role: "user",
+      content: userQuestion,
+    };
+
+    setMessages((previous) => [...previous, userMessage]);
+
+    let conversationId = activeConversationId;
 
     try {
+      // Create a conversation if this is a new chat.
+      if (!conversationId) {
+        conversationId = await createConversation(userQuestion);
+      }
+
+      // Save the user's message before requesting the AI response.
+      await saveMessage(conversationId, "user", userQuestion);
+
+      setSaving(false);
+
       const context = await getBusinessContext();
 
       const response = await fetch("/api/ai", {
@@ -258,321 +472,477 @@ export default function AIAnalystPage() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-        question: userQuestion,
-        context,
-        history: messages.slice(-12),
+          question: userQuestion,
+          context,
+          history: messages.slice(-12),
         }),
       });
 
       const result: AIResponse = await response.json();
 
-    if (!response.ok) {
-    throw new Error(
-        (result as any).error || "The AI request failed."
-    );
-    }
+      if (!response.ok) {
+        throw new Error(
+          (result as any).error || "The AI request failed."
+        );
+      }
 
-    setMessages((previous) => [
-    ...previous,
-    {
+      const assistantMessage: Message = {
         role: "assistant",
         content: result.answer,
-    },
-    ]);
+      };
 
-    setRecommendations(result.recommendations ?? []);
+      // Save the AI response to Supabase.
+      await saveMessage(
+        conversationId,
+        "assistant",
+        result.answer
+      );
+
+      setMessages((previous) => [
+        ...previous,
+        assistantMessage,
+      ]);
+
+      setRecommendations(result.recommendations ?? []);
+
+      await refreshConversations();
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : "Something went wrong.";
+        err instanceof Error
+          ? err.message
+          : "Something went wrong.";
+
       setError(message);
     } finally {
       setLoading(false);
+      setSaving(false);
     }
   }
 
+  // Start a separate chat without deleting previous conversations.
   function resetChat() {
-  setMessages([]);
-  setRecommendations([]);
-  setError("");
-  setQuestion("");
-}
+    if (loading) return;
 
+    setActiveConversationId(null);
+    setMessages([]);
+    setRecommendations([]);
+    setError("");
+    setQuestion("");
+  }
 
-async function createTask(recommendation: Recommendation) {
-  const approved = window.confirm(
-    `Create this task?\n\n${recommendation.title}\n\nPriority: ${recommendation.priority.toUpperCase()}`
-  );
+  // Delete one conversation. Its messages are removed by the database cascade.
+  async function deleteConversation(conversationId: string) {
+    if (loading || deletingConversation || deletingAll) return;
 
-  if (!approved) return;
+    const approved = window.confirm(
+      "Permanently delete this conversation and all its messages?"
+    );
+    if (!approved) return;
 
-  setCreatingTask(recommendation.title);
-  setError("");
+    setDeletingConversation(conversationId);
+    setError("");
 
-  try {
-    const { data: sessionData } = await supabase.auth.getSession();
+    try {
+      const { error: deleteError } = await supabase
+        .from("ai_conversations")
+        .delete()
+        .eq("id", conversationId);
 
-    if (!sessionData.session) {
-      throw new Error("Please log in before creating a task.");
+      if (deleteError) throw deleteError;
+
+      setConversations((previous) =>
+        previous.filter((item) => item.id !== conversationId)
+      );
+
+      if (activeConversationId === conversationId) {
+        setActiveConversationId(null);
+        setMessages([]);
+        setRecommendations([]);
+        setQuestion("");
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? `Could not delete conversation: ${err.message}`
+          : "Could not delete conversation."
+      );
+    } finally {
+      setDeletingConversation(null);
+    }
+  }
+
+  // Delete all conversations owned by the currently signed-in user.
+  async function deleteAllConversations() {
+    if (loading || deletingConversation || deletingAll || conversations.length === 0) {
+      return;
     }
 
-    const dueDate = new Date();
-    dueDate.setDate(dueDate.getDate() + recommendation.dueInDays);
+    const approved = window.confirm(
+      `Permanently delete all ${conversations.length} conversations and their messages? This cannot be undone.`
+    );
+    if (!approved) return;
 
-    const formattedDueDate = [
-      dueDate.getFullYear(),
-      String(dueDate.getMonth() + 1).padStart(2, "0"),
-      String(dueDate.getDate()).padStart(2, "0"),
-    ].join("-");
+    setDeletingAll(true);
+    setError("");
 
-    const { error: insertError } = await supabase
-      .from("tasks")
-      .insert({
-        title: recommendation.title,
-        description: recommendation.description,
-        priority: recommendation.priority.toLowerCase(),
-        status: "todo",
-        due_date: formattedDueDate,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      });
+    try {
+      const { data: userData, error: userError } =
+        await supabase.auth.getUser();
+      if (userError) throw userError;
+      if (!userData.user) {
+        throw new Error("Please log in before deleting chat history.");
+      }
 
-    if (insertError) throw insertError;
+      const { error: deleteError } = await supabase
+        .from("ai_conversations")
+        .delete()
+        .eq("user_id", userData.user.id);
 
-    setRecommendations((previous) =>
-      previous.filter((item) => item !== recommendation)
+      if (deleteError) throw deleteError;
+
+      setConversations([]);
+      setActiveConversationId(null);
+      setMessages([]);
+      setRecommendations([]);
+      setQuestion("");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? `Could not delete chat history: ${err.message}`
+          : "Could not delete chat history."
+      );
+    } finally {
+      setDeletingAll(false);
+    }
+  }
+
+  async function createTask(recommendation: Recommendation) {
+    const approved = window.confirm(
+      `Create this task?\n\n${recommendation.title}\n\nPriority: ${recommendation.priority.toUpperCase()}`
     );
 
-    alert("Task created successfully! You can find it in Task Management.");
-  } catch (err: any) {
-  console.error("Task creation failed:", err);
+    if (!approved) return;
 
-  const message =
-    err?.message ||
-    err?.details ||
-    err?.hint ||
-    "Unknown error while creating task.";
+    setCreatingTask(recommendation.title);
+    setError("");
 
-  setError(`Task creation failed: ${message}`);
-} finally {
-    setCreatingTask(null);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+
+      if (!sessionData.session) {
+        throw new Error("Please log in before creating a task.");
+      }
+
+      const dueDate = new Date();
+      dueDate.setDate(dueDate.getDate() + recommendation.dueInDays);
+
+      const formattedDueDate = [
+        dueDate.getFullYear(),
+        String(dueDate.getMonth() + 1).padStart(2, "0"),
+        String(dueDate.getDate()).padStart(2, "0"),
+      ].join("-");
+
+      const { error: insertError } = await supabase
+        .from("tasks")
+        .insert({
+          title: recommendation.title,
+          description: recommendation.description,
+          priority: recommendation.priority.toLowerCase(),
+          status: "todo",
+          due_date: formattedDueDate,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        });
+
+      if (insertError) throw insertError;
+
+      setRecommendations((previous) =>
+        previous.filter((item) => item !== recommendation)
+      );
+
+      alert(
+        "Task created successfully! You can find it in Task Management."
+      );
+    } catch (err: any) {
+      console.error("Task creation failed:", err);
+
+      const message =
+        err?.message ||
+        err?.details ||
+        err?.hint ||
+        "Unknown error while creating task.";
+
+      setError(`Task creation failed: ${message}`);
+    } finally {
+      setCreatingTask(null);
+    }
   }
-}
-
 
   return (
     <AppShell
       title="AI Growth Analyst"
-      subtitle="Your sponsorship strategy assistant, powered by Gemini and your live business data."
+      subtitle="Use live sponsorship data to investigate performance and decide what to do next."
     >
-      <div className="mx-auto max-w-5xl">
-        <div className="mb-5 flex justify-end">
+      <div className="mx-auto w-full max-w-[1500px] space-y-5 px-5 py-6 md:px-8 md:py-8">
+        <section className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.16em] text-[#8a95a5]">
+              Strategy workspace
+            </p>
+            <h1 className="text-[28px] font-semibold tracking-[-0.025em] text-[#172033] md:text-[32px]">
+              Growth conversation
+            </h1>
+            <p className="mt-1.5 text-sm text-[#737f91]">
+              Ask a question, review the evidence, and turn useful advice into a task.
+            </p>
+          </div>
+
           <button
             onClick={resetChat}
-            className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
+            disabled={loading || historyLoading}
+            className="flex h-10 items-center justify-center gap-2 rounded-xl border border-[#dfe5ec] bg-white px-3.5 text-xs font-semibold text-[#596579] shadow-[0_1px_2px_rgba(23,32,51,0.04)] hover:border-[#ccd5df] hover:text-[#172033] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            <RefreshCw size={15} />
-            New conversation
+            <Plus size={14} />
+            New chat
           </button>
-        </div>
+        </section>
 
-        <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="mb-2 flex items-center gap-2 text-sm text-slate-500">
-              <Bot size={16} />
-              AI assistant
-            </div>
-            <p className="font-semibold text-slate-900">Gemini 2.5 Flash</p>
-            <p className="mt-1 text-xs text-slate-400">
-              Connected through a server API
-            </p>
+        {error && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {error}
           </div>
+        )}
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="mb-2 flex items-center gap-2 text-sm text-slate-500">
-              <Target size={16} />
-              Data source
-            </div>
-            <p className="font-semibold text-slate-900">Supabase</p>
-            <p className="mt-1 text-xs text-slate-400">
-              Live FESTGROW records
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="mb-2 flex items-center gap-2 text-sm text-slate-500">
-              <Sparkles size={16} />
-              Recommendation mode
-            </div>
-            <p className="font-semibold text-slate-900">Read and advise</p>
-            <p className="mt-1 text-xs text-slate-400">
-              No database changes by the AI
-            </p>
-          </div>
-        </div>
-
-        <div className="flex min-h-[520px] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <div className="flex items-center gap-3 border-b border-slate-100 p-4">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-100 text-violet-700">
-              <Bot size={22} />
-            </div>
-            <div>
-              <p className="font-semibold text-slate-900">
-                FESTGROW Growth Assistant
-              </p>
-              <p className="text-xs text-slate-500">
-                Ask questions about campaigns, pipeline and growth strategy
-              </p>
-            </div>
-            <span className="ml-auto flex items-center gap-1.5 text-xs text-emerald-600">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              Ready
-            </span>
-          </div>
-
-          <div className="flex-1 space-y-5 overflow-y-auto p-4 md:p-6">
-            {messages.length === 0 && (
-              <div className="mx-auto max-w-2xl py-6 text-center">
-                <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-violet-100 text-violet-700">
-                  <Sparkles size={28} />
-                </div>
-                <h2 className="text-xl font-bold text-slate-900">
-                  Let's grow your sponsorship pipeline.
-                </h2>
-                <p className="mt-2 text-sm text-slate-500">
-                  I can analyze your campaign performance, partnership
-                  pipeline and targets using your current database records.
+        <div className="grid items-stretch gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
+          <aside className="flex min-h-[300px] flex-col rounded-2xl border border-[#dde3ea] bg-white lg:h-[calc(100vh-210px)] lg:min-h-[620px] lg:max-h-[820px]">
+            <div className="flex items-center justify-between border-b border-[#edf0f3] px-4 py-4">
+              <div>
+                <p className="text-sm font-semibold text-[#172033]">Chat history</p>
+                <p className="mt-0.5 text-xs text-[#98a2b3]">
+                  {conversations.length} {conversations.length === 1 ? "conversation" : "conversations"}
                 </p>
-
-                <div className="mt-7 grid gap-3 text-left sm:grid-cols-2">
-                  {suggestions.map((item) => {
-                    const Icon = item.icon;
-
-                    return (
-                      <button
-                        key={item.title}
-                        onClick={() => sendMessage(item.question)}
-                        disabled={loading}
-                        className="rounded-xl border border-slate-200 p-4 text-left transition hover:border-violet-300 hover:bg-violet-50 disabled:opacity-50"
-                      >
-                        <Icon size={19} className="mb-3 text-violet-600" />
-                        <p className="text-sm font-semibold text-slate-800">
-                          {item.title}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          Ask the Growth Analyst
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
-            )}
-
-            {messages.map((message, index) => (
-              <div
-                key={index}
-                className={`flex gap-3 ${
-                  message.role === "user" ? "justify-end" : "justify-start"
-                }`}
-              >
-                {message.role === "assistant" && (
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-100 text-violet-700">
-                    <Bot size={17} />
-                  </div>
-                )}
-
-                <div
-                  className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-6 ${
-                    message.role === "user"
-                      ? "bg-violet-600 text-white"
-                      : "border border-slate-200 bg-slate-50 text-slate-800"
-                  }`}
+              {conversations.length > 0 && (
+                <button
+                  onClick={deleteAllConversations}
+                  disabled={loading || deletingConversation !== null || deletingAll}
+                  title="Delete all conversations"
+                  aria-label="Delete all conversations"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-[#98a2b3] hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
                 >
-                  {message.content}
-                </div>
+                  {deletingAll ? <Loader2 size={15} className="animate-spin" /> : <Trash2 size={15} />}
+                </button>
+              )}
+            </div>
 
-                {message.role === "user" && (
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-200 text-slate-600">
-                    <User size={17} />
+            <div className="p-3">
+              <button
+                onClick={resetChat}
+                disabled={loading || historyLoading}
+                className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#dfe5ec] bg-[#fbfcfd] text-sm font-semibold text-[#596579] hover:border-[#ccd5df] hover:bg-white disabled:opacity-50"
+              >
+                <Plus size={15} />
+                Start new conversation
+              </button>
+            </div>
+
+            {historyLoading ? (
+              <div className="flex items-center gap-2 px-4 py-3 text-sm text-[#98a2b3]">
+                <Loader2 size={15} className="animate-spin" />
+                Loading history...
+              </div>
+            ) : conversations.length === 0 ? (
+              <div className="mx-3 mt-1 rounded-xl border border-dashed border-[#dde3ea] px-4 py-6 text-center">
+                <MessageSquare size={18} className="mx-auto text-[#a1aaba]" />
+                <p className="mt-2 text-xs leading-5 text-[#98a2b3]">
+                  Your saved conversations will appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pb-3">
+                {conversations.map((conversation) => (
+                  <div
+                    key={conversation.id}
+                    className={`group flex items-stretch rounded-xl border transition ${
+                      activeConversationId === conversation.id
+                        ? "border-[#cbd6e5] bg-[#f1f5f9]"
+                        : "border-transparent hover:border-[#e2e7ed] hover:bg-[#f8fafb]"
+                    }`}
+                  >
+                    <button
+                      onClick={() => loadConversation(conversation.id)}
+                      disabled={loading || deletingConversation !== null || deletingAll}
+                      className="min-w-0 flex-1 px-3 py-3 text-left disabled:opacity-50"
+                    >
+                      <p className="line-clamp-2 text-[13px] font-semibold leading-5 text-[#596579]">
+                        {conversation.title}
+                      </p>
+                      <div className="mt-2 flex items-center gap-1.5 text-[11px] text-[#98a2b3]">
+                        <Clock size={11} />
+                        {new Date(conversation.updated_at).toLocaleDateString("en-IN", {
+                          day: "numeric",
+                          month: "short",
+                        })}
+                      </div>
+                    </button>
+
+                    <button
+                      onClick={() => deleteConversation(conversation.id)}
+                      disabled={loading || deletingConversation !== null || deletingAll}
+                      title="Delete conversation"
+                      aria-label={`Delete ${conversation.title}`}
+                      className="mr-2 flex h-8 w-8 shrink-0 self-center items-center justify-center rounded-lg text-[#a1aaba] opacity-0 hover:bg-red-50 hover:text-red-600 group-hover:opacity-100 disabled:opacity-40"
+                    >
+                      {deletingConversation === conversation.id ? (
+                        <Loader2 size={14} className="animate-spin" />
+                      ) : (
+                        <Trash2 size={14} />
+                      )}
+                    </button>
                   </div>
-                )}
+                ))}
               </div>
-            ))}
+            )}
+          </aside>
 
-            {loading && (
-              <div className="flex items-center gap-3 text-sm text-slate-500">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-100 text-violet-700">
-                  <Bot size={17} />
+          <section className="flex h-[650px] min-w-0 flex-col overflow-hidden rounded-2xl border border-[#dde3ea] bg-white shadow-[0_8px_24px_rgba(23,32,51,0.05)] lg:h-[calc(100vh-210px)] lg:min-h-[620px] lg:max-h-[820px]">
+            <div className="flex items-center gap-3 border-b border-[#edf0f3] px-4 py-3.5 md:px-5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#eef3f8] text-[#3569a8]">
+                <Bot size={19} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-[#172033]">FESTGROW Growth Analyst</p>
+                <p className="text-xs text-[#98a2b3]">Gemini + live workspace data</p>
+              </div>
+              <span className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                Ready
+              </span>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-4 py-5 md:px-6">
+              {messages.length === 0 && !historyLoading && (
+                <div className="mx-auto flex min-h-full max-w-2xl flex-col justify-center py-3 text-center">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[#dde3ea] bg-[#f8fafb] text-[#3569a8]">
+                    <Sparkles size={23} />
+                  </div>
+                  <h2 className="mt-4 text-xl font-semibold tracking-[-0.02em] text-[#172033]">
+                    What should we improve next?
+                  </h2>
+                  <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-[#737f91]">
+                    Explore campaign performance, partnership pipeline, or your team&apos;s next priorities.
+                  </p>
+
+                  <div className="mt-6 grid gap-2.5 text-left sm:grid-cols-2">
+                    {suggestions.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.title}
+                          onClick={() => sendMessage(item.question)}
+                          disabled={loading || historyLoading}
+                          className="group flex items-start gap-3 rounded-xl border border-[#e2e7ed] px-4 py-3.5 text-left transition hover:border-[#bac8d8] hover:bg-[#f8fafb] disabled:opacity-50"
+                        >
+                          <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef3f8] text-[#3569a8]">
+                            <Icon size={16} />
+                          </div>
+                          <p className="text-[13px] font-semibold leading-5 text-[#596579] group-hover:text-[#172033]">
+                            {item.title}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <span className="flex items-center gap-2">
-                  <Loader2 size={15} className="animate-spin" />
-                  Reviewing your sponsorship data...
-                </span>
-              </div>
-            )}
+              )}
 
-            {error && (
-              <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                {error}
-              </div>
-            )}
-          </div>
+              {messages.map((message, index) => (
+                <div
+                  key={index}
+                  className={`mb-5 flex gap-3 ${message.role === "user" ? "justify-end" : "justify-start"}`}
+                >
+                  {message.role === "assistant" && (
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef3f8] text-[#3569a8]">
+                      <Bot size={16} />
+                    </div>
+                  )}
 
+                  <div
+                    className={`max-w-[82%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-[13px] leading-6 ${
+                      message.role === "user"
+                        ? "rounded-br-md bg-[#172033] text-white"
+                        : "rounded-tl-md border border-[#e2e7ed] bg-[#f8fafb] text-[#596579]"
+                    }`}
+                  >
+                    {message.content}
+                  </div>
 
+                  {message.role === "user" && (
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#edf0f3] text-[#596579]">
+                      <User size={16} />
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {loading && (
+                <div className="flex items-center gap-3 text-sm text-[#737f91]">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#eef3f8] text-[#3569a8]">
+                    <Bot size={16} />
+                  </div>
+                  <span className="flex items-center gap-2">
+                    <Loader2 size={15} className="animate-spin" />
+                    Reviewing your sponsorship data...
+                  </span>
+                </div>
+              )}
+
+              {saving && (
+                <p className="text-right text-[11px] text-[#98a2b3]">Saving conversation...</p>
+              )}
+
+              <div ref={messageEndRef} />
+            </div>
 
             {recommendations.length > 0 && (
-              <div className="border-t border-slate-100 bg-violet-50/50 p-4 md:p-6">
-                <div className="mb-4 flex items-center gap-2">
-                  <Sparkles size={18} className="text-violet-600" />
-                  <h3 className="font-bold text-slate-900">
-                    Recommended Actions
-                  </h3>
-                  <span className="rounded-full bg-violet-100 px-2 py-1 text-xs text-violet-700">
-                    {recommendations.length} suggestions
+              <div className="max-h-[270px] overflow-y-auto border-t border-[#edf0f3] bg-[#f8fafb] px-4 py-4 md:px-5">
+                <div className="mb-3 flex items-center gap-2">
+                  <Sparkles size={16} className="text-[#3569a8]" />
+                  <h3 className="text-sm font-semibold text-[#172033]">Recommended actions</h3>
+                  <span className="rounded-full bg-[#edf3f8] px-2 py-0.5 text-[11px] font-semibold text-[#596579]">
+                    {recommendations.length}
                   </span>
                 </div>
 
-                <div className="grid gap-3">
+                <div className="grid gap-2.5 xl:grid-cols-2">
                   {recommendations.map((item, index) => (
                     <div
                       key={`${item.title}-${index}`}
-                      className="rounded-xl border border-slate-200 bg-white p-4"
+                      className="rounded-xl border border-[#e2e7ed] bg-white p-3.5"
                     >
-                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                        <h4 className="font-semibold text-slate-900">
-                          {item.title}
-                        </h4>
-
+                      <div className="flex items-start justify-between gap-3">
+                        <h4 className="text-[13px] font-semibold leading-5 text-[#172033]">{item.title}</h4>
                         <span
-                          className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
                             item.priority === "high"
-                              ? "bg-red-100 text-red-700"
+                              ? "bg-red-50 text-red-700"
                               : item.priority === "medium"
-                              ? "bg-amber-100 text-amber-700"
-                              : "bg-slate-100 text-slate-600"
+                                ? "bg-amber-50 text-amber-700"
+                                : "bg-slate-100 text-slate-600"
                           }`}
                         >
-                          {item.priority.toUpperCase()} PRIORITY
+                          {item.priority}
                         </span>
                       </div>
-
-                      <p className="text-sm leading-6 text-slate-600">
-                        {item.description}
-                      </p>
-
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                        <span className="text-xs text-slate-500">
-                          Suggested deadline: {item.dueInDays} days
-                        </span>
-
+                      <p className="mt-2 text-xs leading-5 text-[#737f91]">{item.description}</p>
+                      <div className="mt-3 flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-[#98a2b3]">Due in {item.dueInDays} days</span>
                         <button
                           onClick={() => createTask(item)}
                           disabled={creatingTask !== null}
-                          className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+                          className="rounded-lg bg-[#172033] px-3 py-2 text-[11px] font-semibold text-white hover:bg-[#263249] disabled:cursor-not-allowed disabled:opacity-50"
                         >
-                          {creatingTask === item.title
-                            ? "Creating..."
-                            : "Approve & Create Task"}
+                          {creatingTask === item.title ? "Creating..." : "Create task"}
                         </button>
                       </div>
                     </div>
@@ -581,7 +951,7 @@ async function createTask(recommendation: Recommendation) {
               </div>
             )}
 
-            <div className="border-t border-slate-100 p-4">
+            <div className="border-t border-[#edf0f3] bg-white px-4 py-3.5 md:px-5">
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -598,33 +968,27 @@ async function createTask(recommendation: Recommendation) {
                       sendMessage();
                     }
                   }}
-                  placeholder="Ask about your sponsorship growth strategy..."
+                  placeholder="Ask about sponsorship growth..."
                   rows={2}
-                  className="min-h-[52px] flex-1 resize-none rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-800 outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-100"
+                  disabled={historyLoading || loading}
+                  className="min-h-[52px] flex-1 resize-none rounded-xl border border-[#dfe5ec] bg-[#fbfcfd] px-4 py-3 text-sm text-[#172033] outline-none focus:border-[#9fb0c5] focus:bg-white focus:ring-2 focus:ring-[#edf2f7] disabled:bg-[#f4f6f8]"
                 />
-
                 <button
                   type="submit"
-                  disabled={loading || !question.trim()}
-                  className="flex h-[52px] w-[52px] items-center justify-center rounded-xl bg-violet-600 text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  disabled={loading || historyLoading || !question.trim()}
+                  className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-xl bg-[#172033] text-white transition hover:bg-[#263249] disabled:cursor-not-allowed disabled:opacity-40"
                   aria-label="Send message"
                 >
-                  {loading ? (
-                    <Loader2 size={19} className="animate-spin" />
-                  ) : (
-                    <Send size={19} />
-                  )}
+                  {loading ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}
                 </button>
               </form>
-
-              <p className="mt-2 text-xs text-slate-400">
-                AI suggestions are decision support. Review recommendations
-                before taking action.
+              <p className="mt-2 text-[11px] text-[#98a2b3]">
+                Review recommendations before taking action.
               </p>
             </div>
-          </div>
+          </section>
+        </div>
       </div>
     </AppShell>
   );
 }
-
