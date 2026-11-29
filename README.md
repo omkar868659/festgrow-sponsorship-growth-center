@@ -4,7 +4,7 @@ A sponsorship growth management platform built for **Challenge B: Sponsorship Gr
 
 FESTGROW brings sponsorship analytics, sponsor management, campaign tracking, opportunity management, task execution, and an AI Growth Analyst into one application.
 
-> **Demo URL:** https://festgrow-sponsorship-growth-center-9k3qncvpa.vercel.app/
+> **Demo URL:** https://festgrow-sponsorship-growth-center-cqdgsd4rq.vercel.app/
 
 ---
 
@@ -395,7 +395,7 @@ The build should complete successfully before deployment.
 
 ## Deployment
 
-**Live application:** https://festgrow-sponsorship-growth-center-9k3qncvpa.vercel.app/
+**Live application:** https://festgrow-sponsorship-growth-center-cqdgsd4rq.vercel.app/
 
 **GitHub repository:** https://github.com/omkar868659/festgrow-sponsorship-growth-center
 
@@ -434,7 +434,7 @@ Future changes can be made locally and pushed to the GitHub `master` branch. Ver
 9. The data does not provide reliable opportunity close probabilities or guaranteed signing dates.
 10. The AI may produce an interpretation that requires human verification, especially when historical records are used to make recommendations.
 11. The AI's aggregate opportunity calculations may differ from the authoritative dashboard calculation; the dashboard SQL view should be used as the reference for aggregate metrics.
-12. Deployment and public-access behavior must be tested separately from local development.
+
 
 ## 13. Future Improvements
 
@@ -445,7 +445,7 @@ Potential improvements include:
 - Improved opportunity forecasting when suitable source data becomes available.
 - Better campaign conversion measurement.
 - More comprehensive validation of AI-generated recommendations.
-- Deployment and access-control hardening.
+
 
 These are potential improvements, not claims of existing functionality.
 
