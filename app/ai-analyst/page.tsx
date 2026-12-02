@@ -100,7 +100,7 @@ export default function AIAnalystPage() {
     if (userError) throw userError;
 
     if (!userData.user) {
-      throw new Error("Please log in to access your conversations.");
+      throw new Error("Conversation history requires a signed-in account.");
     }
 
     const { data, error } = await supabase
@@ -156,9 +156,7 @@ export default function AIAnalystPage() {
 
         if (userError) throw userError;
 
-        if (!userData.user) {
-          throw new Error("Please log in to view your conversations.");
-        }
+        if (!userData.user) return;
 
         const { data, error } = await supabase
           .from("ai_conversations")
@@ -223,7 +221,7 @@ export default function AIAnalystPage() {
     if (userError) throw userError;
 
     if (!userData.user) {
-      throw new Error("Please log in before starting a conversation.");
+      throw new Error("Conversation history requires a signed-in account.");
     }
 
     const title =
@@ -454,16 +452,22 @@ export default function AIAnalystPage() {
     let conversationId = activeConversationId;
 
     try {
-      // Create a conversation if this is a new chat.
-      if (!conversationId) {
-        conversationId = await createConversation(userQuestion);
+      const { data: userData, error: userError } =
+        await supabase.auth.getUser();
+
+      if (userError) throw userError;
+
+      if (userData.user) {
+        if (!conversationId) {
+          conversationId = await createConversation(userQuestion);
+        }
+
+        await saveMessage(conversationId, "user", userQuestion);
+      } else {
+        conversationId = null;
       }
 
-      // Save the user's message before requesting the AI response.
-      await saveMessage(conversationId, "user", userQuestion);
-
       setSaving(false);
-
       const context = await getBusinessContext();
 
       const response = await fetch("/api/ai", {
@@ -491,12 +495,9 @@ export default function AIAnalystPage() {
         content: result.answer,
       };
 
-      // Save the AI response to Supabase.
-      await saveMessage(
-        conversationId,
-        "assistant",
-        result.answer
-      );
+      if (conversationId) {
+        await saveMessage(conversationId, "assistant", result.answer);
+      }
 
       setMessages((previous) => [
         ...previous,
@@ -505,7 +506,7 @@ export default function AIAnalystPage() {
 
       setRecommendations(result.recommendations ?? []);
 
-      await refreshConversations();
+      if (conversationId) await refreshConversations();
     } catch (err) {
       const message =
         err instanceof Error
@@ -590,7 +591,7 @@ export default function AIAnalystPage() {
         await supabase.auth.getUser();
       if (userError) throw userError;
       if (!userData.user) {
-        throw new Error("Please log in before deleting chat history.");
+        throw new Error("Conversation history requires a signed-in account.");
       }
 
       const { error: deleteError } = await supabase
@@ -630,7 +631,7 @@ export default function AIAnalystPage() {
       const { data: sessionData } = await supabase.auth.getSession();
 
       if (!sessionData.session) {
-        throw new Error("Please log in before creating a task.");
+        throw new Error("This public app is read-only.");
       }
 
       const dueDate = new Date();

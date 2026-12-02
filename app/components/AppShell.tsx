@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ReactNode } from "react";
@@ -14,8 +14,6 @@ import {
   Bot,
   Search,
   Bell,
-  UserCircle,
-  LogOut,
   X,
   Menu,
   CalendarDays,
@@ -74,35 +72,10 @@ export default function AppShell({
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
-  const [userEmail, setUserEmail] = useState("");
-  const [signingOut, setSigningOut] = useState(false);
-  const [accountError, setAccountError] = useState("");
   const [notifications, setNotifications] = useState<TaskReminder[]>([]);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [notificationError, setNotificationError] = useState("");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-
-    supabase.auth.getSession().then(({ data }) => {
-      if (active) {
-        setUserEmail(data.session?.user?.email ?? "");
-      }
-    });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUserEmail(session?.user?.email ?? "");
-    });
-
-    return () => {
-      active = false;
-      subscription.unsubscribe();
-    };
-  }, []);
 
   const searchResults = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -113,23 +86,6 @@ export default function AppShell({
       item.name.toLowerCase().includes(term)
     );
   }, [search]);
-
-  async function handleSignOut() {
-    setSigningOut(true);
-    setAccountError("");
-
-    const { error } = await supabase.auth.signOut();
-
-    setSigningOut(false);
-
-    if (error) {
-      setAccountError(error.message);
-      return;
-    }
-
-    setProfileOpen(false);
-    router.refresh();
-  }
 
   async function loadNotifications() {
   setNotificationsLoading(true);
@@ -171,7 +127,6 @@ export default function AppShell({
   function closeHeaderPanels() {
     setSearchOpen(false);
     setNotificationsOpen(false);
-    setProfileOpen(false);
   }
 
   return (
@@ -253,7 +208,6 @@ export default function AppShell({
                     onFocus={() => {
                       setSearchOpen(true);
                       setNotificationsOpen(false);
-                      setProfileOpen(false);
                     }}
                     onKeyDown={(event) => {
                       if (event.key === "Escape") setSearchOpen(false);
@@ -318,9 +272,7 @@ export default function AppShell({
                 )}
               </div>
 
-              {/* Notification status panel */}
-              
-{/* Live task notifications */}
+                      {/* Live task notifications */}
 <div className="relative">
   <button
     type="button"
@@ -329,7 +281,6 @@ export default function AppShell({
 
       setNotificationsOpen(nextOpen);
       setSearchOpen(false);
-      setProfileOpen(false);
 
       if (nextOpen) {
         loadNotifications();
@@ -476,50 +427,6 @@ export default function AppShell({
     </div>
   )}
 </div>
-
-
-              {/* Account and sign-out menu */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProfileOpen((open) => !open);
-                    setSearchOpen(false);
-                    setNotificationsOpen(false);
-                    setAccountError("");
-                  }}
-                  aria-label="Account menu"
-                  aria-expanded={profileOpen}
-                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:bg-slate-100"
-                >
-                  <UserCircle size={19} />
-                </button>
-
-                {profileOpen && (
-                  <div className="absolute right-0 top-12 z-30 w-64 rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
-                    <p className="px-2 py-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
-                      Signed-in account
-                    </p>
-                    <p className="break-all px-2 py-2 text-sm text-slate-700">
-                      {userEmail || "Loading account..."}
-                    </p>
-                    {accountError && (
-                      <p className="px-2 py-2 text-xs text-red-600">
-                        {accountError}
-                      </p>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleSignOut}
-                      disabled={signingOut}
-                      className="mt-2 flex w-full items-center gap-2 rounded-lg px-2 py-2.5 text-left text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
-                    >
-                      <LogOut size={16} />
-                      {signingOut ? "Signing out..." : "Sign out"}
-                    </button>
-                  </div>
-                )}
-              </div>
             </div>
           </header>
 

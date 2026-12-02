@@ -247,7 +247,7 @@ export default function SponsorsPage() {
       const { data: sessionData } = await supabase.auth.getSession();
 
       if (!sessionData.session) {
-        throw new Error("Please sign in before editing sponsors.");
+        throw new Error("This public app is read-only.");
       }
 
       // Check for another brand with the same name.

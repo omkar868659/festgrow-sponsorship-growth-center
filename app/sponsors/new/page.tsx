@@ -36,12 +36,12 @@ export default function AddSponsorPage() {
     setLoading(true);
 
     try {
-      // Confirm that a user is signed in.
+      // Public visitors can browse sponsor data but cannot add records.
       const { data: sessionData, error: sessionError } =
         await supabase.auth.getSession();
 
       if (sessionError || !sessionData.session) {
-        throw new Error("Please sign in before adding a sponsor.");
+        throw new Error("This public app is read-only.");
       }
 
       // Check for an existing brand name, ignoring capitalization.

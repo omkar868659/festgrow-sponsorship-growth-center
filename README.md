@@ -59,7 +59,7 @@ The AI does not create a task merely by generating a recommendation. User confir
 | React | User interface |
 | TypeScript | Type-safe development |
 | Tailwind CSS | Styling and responsive layouts |
-| Supabase | PostgreSQL database, authentication and data access |
+| Supabase | PostgreSQL database and public read-only data access |
 | Recharts | Charts and analytics |
 | Lucide React | Icons |
 | Google Gemini 2.5 Flash | AI Growth Analyst |
@@ -133,7 +133,7 @@ The application uses Supabase PostgreSQL.
 
 A SQL view named `dashboard_metrics` calculates dashboard KPIs using the latest applicable qualification, opportunity and target records.
 
-Database preparation included primary and foreign keys, duplicate cleanup, row-level security policies, authenticated-user permissions and a sponsor/contact insertion function.
+Database preparation included primary and foreign keys, duplicate cleanup and row-level security. Public read-only access is configured with the SQL script described in the deployment section.
 
 ## 6. Dataset and Data Sources
 
@@ -404,7 +404,7 @@ FESTGROW is deployed on Vercel and connected to GitHub.
 ### Deployment architecture
 - **Hosting:** Vercel
 - **Source control:** GitHub
-- **Database and authentication:** Supabase
+- **Database and public data access:** Supabase
 - **AI service:** Google Gemini 2.5 Flash
 
 ### Environment variables
@@ -416,6 +416,18 @@ Configure the following variables in Vercel Project Settings:
 - `GEMINI_API_KEY`
 
 Never commit `.env.local` or expose the Gemini API key.
+
+### Public read-only access
+
+The application can be browsed without signing in. To allow anonymous visitors
+to load database-backed pages, run [`scripts/public-read-only.sql`](./scripts/public-read-only.sql)
+in the Supabase SQL Editor. This enables anonymous reads of the sponsorship
+tables and dashboard metrics, including sponsor contact names, email addresses,
+and phone numbers. It also removes table write privileges from anonymous and
+authenticated users; the application is intended to be read-only.
+
+AI Analyst conversations remain private and are not exposed by this policy.
+For anonymous visitors, AI conversations are temporary and are not saved.
 
 ### Updating the application
 

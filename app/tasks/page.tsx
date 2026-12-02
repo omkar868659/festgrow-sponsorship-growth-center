@@ -2,7 +2,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   supabase,
 } from "@/lib/supabase";
@@ -114,8 +113,6 @@ function priorityLabel(priority: string) {
 }
 
 export default function TasksPage() {
-  const router = useRouter();
-
   const [tasks, setTasks] = useState<Task[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
@@ -154,13 +151,6 @@ export default function TasksPage() {
   async function loadData() {
     setLoading(true);
     setError("");
-
-    const { data: sessionData } = await supabase.auth.getSession();
-
-    if (!sessionData.session) {
-      router.replace("/login");
-      return;
-    }
 
     const [
       tasksResult,

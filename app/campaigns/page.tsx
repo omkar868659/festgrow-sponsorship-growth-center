@@ -342,7 +342,7 @@ export default function CampaignsPage() {
       const { data: sessionData } = await supabase.auth.getSession();
 
       if (!sessionData.session) {
-        throw new Error("Please sign in before managing campaigns.");
+        throw new Error("This public app is read-only.");
       }
 
       const payload = {

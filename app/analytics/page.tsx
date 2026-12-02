@@ -2,7 +2,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import {
   BarChart,
@@ -108,8 +107,6 @@ function formatCompactINR(value: number) {
 }
 
 export default function AnalyticsPage() {
-  const router = useRouter();
-
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -124,13 +121,6 @@ export default function AnalyticsPage() {
   async function loadAnalytics() {
     setLoading(true);
     setError("");
-
-    const { data: sessionData } = await supabase.auth.getSession();
-
-    if (!sessionData.session) {
-      router.replace("/login");
-      return;
-    }
 
     const [
       brandsResult,
